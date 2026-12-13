@@ -583,15 +583,22 @@ export function parLignes(lu, R, C) {
 // « Horizontalement. I. … - II. … Verticalement. 1. … - 2. … », numéros romains ou arabes.
 export function lireTexte(txt) {
   let t = String(txt || '').replace(/\r/g, '')
-    .replace(/\*\*|__|`+|^\s*#+\s*|^\s*[*•]\s+/gm, ' ') // mise en forme de l'IA : gras, titres, puces
-    .replace(/(^|\s)\*(\S[^*\n]*?)\*(?=[\s.,]|$)/gm, '$1$2') // italique *…*
+    .replace(/__([^_\s][^_\n]*?)__/g, '$1') // gras __…__ (les blancs « ___ » des définitions restent)
+    .replace(/\*\*|`+|^\s*#+\s*|^\s*[*•]\s+/gm, ' ') // mise en forme de l'IA : gras, titres, puces
+    .replace(/(^|[\s(«"'’])\*([^*\s][^*]{0,200}?)\*(?=[\s.,;:!?)»"]|$)/gm, '$1$2') // italique *…*, même sur deux lignes
     .replace(/(\p{L})-\n\s*(\p{Ll})/gu, '$1$2') // mots coupés en fin de ligne
     .replace(/\s+/g, ' ').trim()
+    // petit pictogramme devant le titre de section, recopié « n », « ■ »… (sinon il finit collé à la dernière définition)
+    .replace(/(^|\s)(?:[a-z]|[^\p{L}\p{N}\s])\s+(?=(?:horizontalement|verticalement)\b)/giu, '$1')
   const iH = t.search(/horizontalement/i), iV = t.search(/verticalement/i)
   const part = (a, b) => a < 0 ? '' : t.slice(a, b > a ? b : undefined).replace(/^\S+\s*[.:]?\s*/, '')
-  const out = { h: suite(part(iH, iV)), v: suite(part(iV, iH)) }
-  const rom = /^\s*[IVXLC]+\s*\./.test(part(iH, iV))
-  out.format = rom || [...out.h, ...out.v].some(x => decouper(x.t).length > 1) ? 'ligne' : 'mot'
+  const sh = part(iH, iV), sv = part(iV, iH)
+  const h = section(sh), v = section(sv)
+  const out = { h: h.L, v: v.L }
+  const all = [...out.h, ...out.v]
+  const rom = /^\s*[IVXLC]+\s*\./.test(sh)
+  // numéros qui sautent (1, 9, 15…) : un numéro par mot, à coup sûr ; sinon « par ligne » si la plupart des numéros ont plusieurs définitions
+  out.format = h.trous || v.trous ? 'mot' : rom || (all.length && all.filter(x => decouper(x.t).length > 1).length >= all.length / 2) ? 'ligne' : 'mot'
   return out
 }
 // L'IA met parfois plusieurs numéros dans une seule entrée (tout le texte sous « 1 »). On recompose le texte
@@ -613,6 +620,27 @@ export function reparer(d) {
 const OCR_ROM = { I: '[Il1|!í]', V: '[VvY]', X: '[Xx×]', L: '[L]', C: '[Cc]' }
 const OCR_NUM = { 0: '[0Oo]', 1: '[1lIi|!]', 2: '[2Z]', 3: '[3B]', 5: '[5S]', 6: '[6b]', 8: '[8B]', 9: '[9g]' }
 const nettoie = t => t.replace(/\s*[—–-]\s*$/, '').trim()
+// Une section : numéros qui se suivent (1, 2, 3… ou I, II…, lecture tolérante) ou numéros qui sautent
+// (grilles numérotées case par case : 1, 9, 15, 16…). On garde le découpage qui trouve le plus de numéros.
+function section(s) {
+  const a = suite(s), b = sauts(s)
+  return b.L.length > a.length ? b : { L: a, trous: false }
+}
+// Numéros arabes croissants, pas forcément consécutifs : « 1. … 9. … 15. … ». On repère tous les « nn. »,
+// puis on garde la plus longue suite croissante (un « 06 » ou un « 0 » dans une définition n'a pas de point
+// derrière, et un nombre isolé qui casse l'ordre est écarté).
+function sauts(s) {
+  const C = [], re = /(^|[\s—–-])(\d{1,3})\s*\.(?=\s|[_«"“(…]|$)/g; let m
+  while ((m = re.exec(s))) C.push({ n: +m[2], i: m.index + m[1].length, f: m.index + m[0].length })
+  if (!C.length) return { L: [], trous: false }
+  const lg = C.map(() => 1), pr = C.map(() => -1)
+  for (let j = 0; j < C.length; j++) for (let i = 0; i < j; i++)
+    if (C[i].n < C[j].n && C[i].n > 0 && (lg[i] + 1 > lg[j] || (lg[i] + 1 === lg[j] && C[j].n - C[i].n < C[j].n - C[pr[j]].n))) { lg[j] = lg[i] + 1; pr[j] = i }
+  let k = 0; for (let j = 1; j < C.length; j++) if (lg[j] > lg[k]) k = j
+  const ch = []; for (; k >= 0; k = pr[k]) ch.unshift(C[k])
+  const L = ch.map((c, x) => ({ n: c.n, t: nettoie(s.slice(c.f, x + 1 < ch.length ? ch[x + 1].i : undefined)) })).filter(x => x.n > 0 && x.t)
+  return { L, trous: ch.some((c, x) => x && c.n - ch[x - 1].n > 1) }
+}
 function suite(s) {
   const L = []; if (!s) return L
   const rom = /(^|[\s—–-])(II|III|IV|VI|IX|XI|XV)\s*[.,]/.test(s) && !/^\s*[0-9]/.test(s)
