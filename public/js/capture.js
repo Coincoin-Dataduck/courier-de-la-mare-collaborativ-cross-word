@@ -630,8 +630,12 @@ function section(s) {
 // puis on garde la plus longue suite croissante (un « 06 » ou un « 0 » dans une définition n'a pas de point
 // derrière, et un nombre isolé qui casse l'ordre est écarté).
 function sauts(s) {
-  const C = [], re = /(^|[\s—–-])(\d{1,3})\s*\.(?=\s|[_«"“(…]|$)/g; let m
-  while ((m = re.exec(s))) C.push({ n: +m[2], i: m.index + m[1].length, f: m.index + m[0].length })
+  // chiffres « à l'ancienne » mal recopiés : « 1o. » = 10, « 4o. » = 40, « l5. » = 15 (au moins un vrai chiffre)
+  const C = [], re = /(^|[\s—–-])([0-9oOlI|]{1,3})\s*\.(?=\s|[_«"“(…]|$)/g; let m
+  while ((m = re.exec(s))) {
+    if (!/[0-9]/.test(m[2])) continue
+    C.push({ n: +m[2].replace(/[oO]/g, '0').replace(/[lI|]/g, '1'), i: m.index + m[1].length, f: m.index + m[0].length })
+  }
   if (!C.length) return { L: [], trous: false }
   const lg = C.map(() => 1), pr = C.map(() => -1)
   for (let j = 0; j < C.length; j++) for (let i = 0; i < j; i++)
