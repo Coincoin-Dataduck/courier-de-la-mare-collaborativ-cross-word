@@ -630,17 +630,27 @@ function section(s) {
 // puis on garde la plus longue suite croissante (un « 06 » ou un « 0 » dans une définition n'a pas de point
 // derrière, et un nombre isolé qui casse l'ordre est écarté).
 function sauts(s) {
-  // chiffres « à l'ancienne » mal recopiés : « 1o. » = 10, « 4o. » = 40, « l5. » = 15 (au moins un vrai chiffre)
-  const C = [], re = /(^|[\s—–-])([0-9oOlI|]{1,3})\s*\.(?=\s|[_«"“(…]|$)/g; let m
+  // Candidats : « nn. » (sûr), puis, moins sûrs, « nn, », « nn.Texte » collé, « nn Texte » sans point,
+  // et chiffres « à l'ancienne » mal recopiés (« 1o » = 10, « 2l » = 21, « 2g » = 29, « 3B » = 38), avec au moins un vrai chiffre.
+  const OCR = { o: '0', O: '0', l: '1', I: '1', '|': '1', i: '1', g: '9', S: '5', B: '8', Z: '2' }
+  const C = [], re = /(^|[\s—–(-])([0-9oOlIi|gSBZ]{1,3})(\s*\.(?=\s|[_«"“(…]|$)|\s*,(?=\s+\p{Lu})|\.(?=\p{Lu})|\s+(?=[\p{Lu}«"“_]))/gu; let m
   while ((m = re.exec(s))) {
-    if (!/[0-9]/.test(m[2])) continue
-    C.push({ n: +m[2].replace(/[oO]/g, '0').replace(/[lI|]/g, '1'), i: m.index + m[1].length, f: m.index + m[0].length })
+    const x = m[2]
+    if (!/^[0-9]/.test(x) && !/[0-9]$/.test(x)) { re.lastIndex = m.index + 1; continue }
+    const sur = /^\s*\.(\s|$)|^\s*\.[_«"“(…]/.test(m[3])
+    let p = (sur ? 1 : 0.4) * (/^[0-9]+$/.test(x) ? 1 : 0.8)
+    C.push({ n: +x.replace(/./g, ch => OCR[ch] || ch), p, i: m.index + m[1].length, f: m.index + m[0].length })
+    if (!sur) re.lastIndex = m.index + m[1].length + x.length // le texte qui suit peut commencer par un autre candidat
   }
   if (!C.length) return { L: [], trous: false }
-  const lg = C.map(() => 1), pr = C.map(() => -1)
-  for (let j = 0; j < C.length; j++) for (let i = 0; i < j; i++)
-    if (C[i].n < C[j].n && C[i].n > 0 && (lg[i] + 1 > lg[j] || (lg[i] + 1 === lg[j] && C[j].n - C[i].n < C[j].n - C[pr[j]].n))) { lg[j] = lg[i] + 1; pr[j] = i }
-  let k = 0; for (let j = 1; j < C.length; j++) if (lg[j] > lg[k]) k = j
+  // plus « lourde » suite croissante ; à poids égal, les plus petits sauts de numéro
+  const sc = C.map(c => c.p), pr = C.map(() => -1)
+  for (let j = 0; j < C.length; j++) for (let i = 0; i < j; i++) {
+    if (!(C[i].n < C[j].n && C[i].n > 0 && C[i].f <= C[j].i)) continue
+    const v = sc[i] + C[j].p
+    if (v > sc[j] + 1e-9 || (Math.abs(v - sc[j]) < 1e-9 && pr[j] >= 0 && C[j].n - C[i].n < C[j].n - C[pr[j]].n)) { sc[j] = v; pr[j] = i }
+  }
+  let k = 0; for (let j = 1; j < C.length; j++) if (sc[j] > sc[k]) k = j
   const ch = []; for (; k >= 0; k = pr[k]) ch.unshift(C[k])
   const L = ch.map((c, x) => ({ n: c.n, t: nettoie(s.slice(c.f, x + 1 < ch.length ? ch[x + 1].i : undefined)) })).filter(x => x.n > 0 && x.t)
   return { L, trous: ch.some((c, x) => x && c.n - ch[x - 1].n > 1) }
