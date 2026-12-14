@@ -1,6 +1,6 @@
 // Le Courrier de la Mare — la salle de rédaction (admin)
 import { words, mirror } from './shared.js'
-import { chargerImage, versCanvas, pourEnvoi, lireGrille, ranger, caler, motsDe, planche, rangerLignes, parLignes, lireTexte, reparer, versRomain as romain, LECTURE } from './capture.js?v=12'
+import { chargerImage, versCanvas, pourEnvoi, lireGrille, ranger, caler, motsDe, planche, rangerLignes, parLignes, lireTexte, reparer, versRomain as romain, LECTURE } from './capture.js?v=13'
 
 const $ = id => document.getElementById(id)
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))
@@ -443,13 +443,7 @@ async function capLire(f) {
     return d
   }
   try {
-    const d = await demander()
-    if (typeof d.texte === 'string') { lu.texteIA = d.texte; lu.defs = defsDuTexte(d.texte) }
-    else lu.defs = reparer(d)
-    // texte lu sans numéros reconnaissables : on essaie l'ancienne lecture (l'IA range elle-même)
-    if (!lu.defs && typeof d.texte === 'string' && d.texte.length > 40) {
-      try { const d2 = reparer(await demander('json')); if ((d2.h || []).length + (d2.v || []).length) { lu.defs = d2; lu.secours = true } } catch {}
-    }
+    lu.defs = await demander() // lecture d'avant le format « par ligne » : une définition par numéro
   } catch (e) { err = e.message }
   lu.tdefs = tailleDefs(lu.defs)
   // pas de grille trouvée, mais les définitions donnent la taille : on la propose pour la pose à la main

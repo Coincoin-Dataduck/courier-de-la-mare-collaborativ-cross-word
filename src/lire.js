@@ -1,47 +1,16 @@
 // Lecture des définitions sur une capture de journal, avec l'IA de Cloudflare (binding AI du wrangler.toml)
 const MODELE = '@cf/meta/llama-4-scout-17b-16e-instruct'
+// Lecture d'avant le format « par ligne » (Laclos) : une définition par numéro, rangée par l'IA en JSON
 const CONSIGNE = `Tu lis la capture d'une page de mots croisés français. Recopie exactement toutes les définitions, sans les résoudre.
-Réponds uniquement avec du JSON, sans aucun autre texte : {"format":"mot","h":[{"n":1,"t":"..."}],"v":[{"n":1,"t":"..."}]}
+Réponds uniquement avec du JSON, sans aucun autre texte : {"h":[{"n":1,"t":"..."}],"v":[{"n":1,"t":"..."}]}
 - h = les définitions HORIZONTALEMENT, v = les définitions VERTICALEMENT.
-- n = le numéro, t = le texte exact qui suit ce numéro, sans le numéro.
-- format "mot" : chaque numéro a une seule définition.
-- format "ligne" : les horizontales sont numérotées en chiffres romains (I, II, III…) ou chaque numéro regroupe plusieurs définitions séparées par des points (« III. Bain-douche. Roulé par Carmen. Morceaux pour baryton. »). Alors n = le numéro de ligne ou de colonne en chiffres arabes (I → 1, XIV → 14) et t = TOUT le texte jusqu'au numéro suivant, sans rien couper ni enlever les points. Le tiret qui sépare deux numéros (« - IV. ») ne fait pas partie du texte.
+- n = le numéro de la définition, t = son texte exact, sans le numéro.
 - Recolle les mots coupés en fin de ligne par un tiret (« grat-ter » devient « gratter »), garde les vrais traits d'union.
 - Garde la ponctuation, les guillemets et les majuscules d'origine.
 - Ignore le titre, l'auteur, la grille et les solutions.
-- Une entrée par numéro : ne mets JAMAIS plusieurs numéros (« - II. », « 3. ») dans le même t. Recopie TOUS les numéros jusqu'au dernier, sans t'arrêter en route.
 - Si une seule direction est visible, laisse l'autre liste vide.`
 
-// L'IA ne fait que recopier le texte (ce qu'elle fait le mieux) ; le découpage par numéro se fait
-// ensuite dans le navigateur (lireTexte de capture.js), et le texte lu reste visible et corrigeable.
-const CONSIGNE_TEXTE = `Tu recopies, mot pour mot, le texte des définitions d'une page de mots croisés français. Tu ne résous rien.
-- Recopie TOUT le texte des définitions, de « Horizontalement » jusqu'à la toute dernière définition de « Verticalement », sans rien sauter, sans rien résumer, sans rien réordonner.
-- Garde les numéros (I, II, III… ou 1, 2, 3…), les points, les tirets « - » entre numéros, la ponctuation et les majuscules exactement comme sur l'image.
-- Chaque phrase compte, même courte (« Note. », « Quoi ? », « En mouvement. ») : n'en oublie aucune, surtout en début ou en fin de ligne.
-- Recolle les mots coupés en fin de ligne par un tiret (« Divi- seur » devient « Diviseur »).
-- N'écris rien d'autre : pas de titre, pas de commentaire, pas de solutions, pas de numéros de la grille.`
-
 export async function lireDefs(env, image) {
-  let r
-  try {
-    r = await env.AI.run(MODELE, {
-      messages: [
-        { role: 'system', content: CONSIGNE_TEXTE },
-        { role: 'user', content: [{ type: 'text', text: 'Recopie le texte des définitions de cette page.' }, { type: 'image_url', image_url: { url: image } }] }
-      ],
-      max_tokens: 4000, temperature: 0
-    })
-  } catch (e) { throw new Error('la lecture a échoué (' + ((e && e.message) || e) + ')') }
-  const x = r && r.response
-  if (x && typeof x === 'object') return nettoyer(x)
-  const texte = String(x || '').replace(/^```[a-z]*\s*|```\s*$/g, '').trim()
-  if (!texte) throw new Error('rien lu sur la photo')
-  if (/^\s*\{[\s\S]*"h"\s*:/.test(texte)) return nettoyer(texte) // l'IA a répondu en JSON malgré tout
-  return { texte: texte.slice(0, 20000) }
-}
-
-// Ancienne lecture, en JSON rangé par l'IA (gardée en secours)
-export async function lireDefsJson(env, image) {
   let r
   try {
     r = await env.AI.run(MODELE, {
@@ -49,11 +18,12 @@ export async function lireDefsJson(env, image) {
         { role: 'system', content: CONSIGNE },
         { role: 'user', content: [{ type: 'text', text: 'Recopie les définitions de cette capture.' }, { type: 'image_url', image_url: { url: image } }] }
       ],
-      max_tokens: 8000, temperature: 0
+      max_tokens: 6000, temperature: 0
     })
   } catch (e) { throw new Error('la lecture a échoué (' + ((e && e.message) || e) + ')') }
-  return nettoyer(r && r.response)
+  return { ...nettoyer(r && r.response), format: 'mot' }
 }
+export const lireDefsJson = lireDefs
 
 // Accepte un objet ou un texte contenant du JSON ; renvoie { h:[{n,t}], v:[{n,t}] }
 export function nettoyer(x) {
