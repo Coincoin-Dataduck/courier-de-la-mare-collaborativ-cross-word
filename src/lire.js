@@ -1,6 +1,5 @@
 // Lecture des définitions sur une capture de journal, avec l'IA de Cloudflare (binding AI du wrangler.toml)
 const MODELE = '@cf/meta/llama-4-scout-17b-16e-instruct'
-// Lecture d'avant le format « par ligne » (Laclos) : une définition par numéro, rangée par l'IA en JSON
 const CONSIGNE = `Tu lis la capture d'une page de mots croisés français. Recopie exactement toutes les définitions, sans les résoudre.
 Réponds uniquement avec du JSON, sans aucun autre texte : {"h":[{"n":1,"t":"..."}],"v":[{"n":1,"t":"..."}]}
 - h = les définitions HORIZONTALEMENT, v = les définitions VERTICALEMENT.
@@ -21,9 +20,8 @@ export async function lireDefs(env, image) {
       max_tokens: 6000, temperature: 0
     })
   } catch (e) { throw new Error('la lecture a échoué (' + ((e && e.message) || e) + ')') }
-  return { ...nettoyer(r && r.response), format: 'mot' }
+  return nettoyer(r && r.response)
 }
-export const lireDefsJson = lireDefs
 
 // Accepte un objet ou un texte contenant du JSON ; renvoie { h:[{n,t}], v:[{n,t}] }
 export function nettoyer(x) {
@@ -33,9 +31,9 @@ export function nettoyer(x) {
     if (a < 0 || b < a) throw new Error('réponse illisible')
     try { o = JSON.parse(o.slice(a, b + 1)) } catch { throw new Error('réponse illisible') }
   }
-  const out = { h: [], v: [], format: o && (o.format === 'ligne' || o.format === 'mot') ? o.format : '' }
+  const out = { h: [], v: [] }
   for (const d of ['h', 'v']) for (const e of (o && Array.isArray(o[d]) ? o[d] : [])) {
-    const n = parseInt(e && e.n, 10), t = String((e && e.t) || '').replace(/\s+/g, ' ').trim().slice(0, 5000)
+    const n = parseInt(e && e.n, 10), t = String((e && e.t) || '').replace(/\s+/g, ' ').trim().slice(0, 300)
     if (n > 0 && n < 1000 && t) out[d].push({ n, t })
   }
   return out
