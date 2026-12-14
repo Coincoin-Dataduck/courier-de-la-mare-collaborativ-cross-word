@@ -11,11 +11,12 @@ Réponds uniquement avec du JSON, sans aucun autre texte : {"h":[{"n":1,"t":"...
 
 // L'IA ne fait que recopier le texte ; le découpage par numéro se fait dans le navigateur (decouperDefs de capture.js),
 // sans IA, toujours de la même façon.
-const CONSIGNE_TEXTE = `Tu recopies, mot pour mot, le texte des définitions d'une page de mots croisés français. Tu ne résous rien.
-- Recopie TOUT le texte, de « Horizontalement » jusqu'à la toute dernière définition de « Verticalement », sans rien sauter, résumer ni réordonner.
-- Garde chaque numéro suivi de son point (« 1. », « 9. », « 15. »…) exactement comme sur l'image, ainsi que la ponctuation et les majuscules.
-- Recolle les mots coupés en fin de ligne par un tiret (« Divi- seur » devient « Diviseur »).
-- N'écris rien d'autre : pas de titre, pas de commentaire, pas de mise en forme.`
+const CONSIGNE_TEXTE = `Tu es un scanner de texte. Tu recopies, caractère par caractère, le texte des définitions d'une page de mots croisés français.
+- Recopie TOUT, de « Horizontalement » jusqu'à la toute dernière définition de « Verticalement », dans l'ordre, sans rien sauter ni résumer.
+- Recopie chaque numéro avec son point (« 1. », « 5. », « 9. », « 15. »…), même en début ou en fin de ligne. N'en invente aucun, n'en saute aucun.
+- Ne reformule JAMAIS, ne corrige rien, ne traduis rien, n'ajoute rien. Les définitions de mots croisés sont souvent bizarres ou fautives exprès (« tiurB », « :O », « h avant le g », « P (a) lacement ») : recopie-les telles quelles, lettre pour lettre.
+- Recolle seulement les mots coupés en fin de ligne par un tiret (« Divi- seur » devient « Diviseur »).
+- N'écris rien d'autre : pas de commentaire, pas de mise en forme, pas de gras.`
 
 export async function lireDefs(env, image) {
   let r

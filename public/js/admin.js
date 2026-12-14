@@ -1,6 +1,6 @@
 // Le Courrier de la Mare — la salle de rédaction (admin)
 import { words, mirror } from './shared.js'
-import { chargerImage, versCanvas, pourEnvoi, lireGrille, ranger, caler, motsDe, planche, decouperDefs, rangerLignes, versRomain } from './capture.js?v=18'
+import { chargerImage, versCanvas, pourEnvoi, lireGrille, ranger, caler, motsDe, planche, decouperDefs, rangerLignes, versRomain } from './capture.js?v=19'
 
 const $ = id => document.getElementById(id)
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))
@@ -415,7 +415,7 @@ async function capLire(f) {
   try { im = await chargerImage(f) } catch (e) { capReset(); alert(e.message); return }
   if (mode === 'sol') return capLireSol(im)
   const g = lireGrille(versCanvas(im, 2400))
-  let lus = null, err = ''
+  let lus = null, err = '', texte = null
   const image = pourEnvoi(im)
   const demander = async mode => {
     const r = await fetch(LAPI, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(mode ? { image, mode } : { image }) })
@@ -426,11 +426,12 @@ async function capLire(f) {
   try {
     // l'IA recopie le texte, le découpage par numéro se fait ici (decouperDefs), toujours pareil
     const d = await demander()
-    lus = typeof d.texte === 'string' ? decouperDefs(d.texte) : d
+    if (typeof d.texte === 'string') texte = d.texte
+    lus = texte !== null ? decouperDefs(texte) : d
     // aucun numéro trouvé dans le texte : l'IA range elle-même, en secours
     if (!(lus.h.length + lus.v.length)) lus = await demander('json')
   } catch (e) { err = e.message }
-  lu = { g, defs: lus }
+  lu = { g, defs: lus, texte }
   capMontrer(err)
 }
 function capMini(g) {
@@ -464,6 +465,8 @@ function capMontrer(err) {
   h += '<label class="cap-ck"><input type="checkbox" id="cap-d"' + (nd ? ' checked' : ' disabled') + '> Remplir les définitions (rangées par numéro)</label>'
   if (nd) h += '<label class="cap-ck"><input type="checkbox" id="cap-lig"' + (lig ? ' checked' : '') + '> Un numéro par ligne et par colonne (Laclos, Le Monde)</label>'
   if (nd) h += '<div class="cap-two">' + capCol('Horizontalement', lig ? dh.map(x => ({ ...x, n: versRomain(x.n) })) : dh) + capCol('Verticalement', dv) + '</div>'
+  // le texte lu par l'IA, corrigeable : une définition manquante ou mal lue se rattrape ici, puis « Relire ce texte »
+  if (typeof lu.texte === 'string') h += '<details class="cap-txt"' + (nd ? '' : ' open') + '><summary>Texte lu sur la capture (corrige-le si une définition manque ou est mal lue)</summary><textarea id="cap-txt" rows="10">' + esc(lu.texte) + '</textarea><button class="pbtn" id="cap-relire-txt">Relire ce texte</button></details>'
   h += '<div class="cap-acts"><button class="pbtn cap-vert" id="cap-ok"' + (g || nd ? '' : ' disabled') + '>Mettre dans la grille</button><button class="pbtn" id="cap-non">Annuler</button><button class="pbtn" id="cap-autre">Une autre image</button><span class="cap-s">Tu pourras tout retoucher avant d’enregistrer.</span></div></div></div>'
   $('cap-lit').classList.add('hide'); $('cap-res').innerHTML = h; $('cap-res').classList.remove('hide')
 }
@@ -472,6 +475,7 @@ $('cap-res').onclick = e => {
   if (id === 'cap-non') { $('cap').classList.add('hide'); capReset() }
   else if (id === 'cap-autre') capReset()
   else if (id === 'cap-ok') capMettre()
+  else if (id === 'cap-relire-txt') { lu.texte = $('cap-txt').value; lu.defs = decouperDefs(lu.texte); capMontrer(''); document.querySelector('.cap-txt').open = true }
   else if (id === 'cap-sol') capMettreSol()
 }
 function capMettre() {
