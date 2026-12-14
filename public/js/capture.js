@@ -284,3 +284,98 @@ export function planche(cv, g, mots) {
   })
   return o.toDataURL('image/jpeg', 0.92)
 }
+
+// ---------- Définitions : texte recopié par l'IA → { format, h:[{n,t}], v:[{n,t}] }, sans IA ----------
+// format « mot » : un numéro par mot (« 1. … 9. … 15. … »), les numéros peuvent sauter, une définition peut être un nombre (« 35. 06 »).
+// format « ligne » (Laclos, Le Monde) : horizontales en chiffres romains (« I. … - II. … »), plusieurs définitions par numéro.
+export function decouperDefs(txt) {
+  let t = String(txt || '').replace(/\r/g, '')
+    .replace(/__([^_\s][^_\n]*?)__/g, '$1') // gras __…__ (les blancs « ___ » restent)
+    .replace(/\*\*|`+|^\s*#+\s*|^\s*[*•]\s+/gm, ' ') // gras, titres, puces
+    .replace(/(^|[\s(«"'’])\*([^*\s][^*]{0,200}?)\*(?=[\s.,;:!?)»"]|$)/gm, '$1$2') // italique *…*
+    .replace(/(\p{L})-\n\s*(\p{Ll})/gu, '$1$2') // mots coupés en fin de ligne
+    .replace(/\s+/g, ' ').trim()
+    // petit pictogramme devant le titre de section, recopié « n », « ■ »…
+    .replace(/(^|\s)(?:[a-z]|[^\p{L}\p{N}\s])\s+(?=(?:horizontalement|verticalement)\b)/giu, '$1')
+  const iH = t.search(/horizontalement/i), iV = t.search(/verticalement/i)
+  const part = (a, b) => a < 0 ? '' : t.slice(a, b > a ? b : undefined).replace(/^\S+\s*[.:]?\s*/, '')
+  if (iH < 0 && iV < 0) return { format: 'mot', h: numeros(t), v: [] }
+  const sh = part(iH, iV), rom = /^\s*[IVX][IVXl]*\s*[.,]/.test(sh)
+  return { format: rom ? 'ligne' : 'mot', h: numeros(sh, rom), v: numeros(part(iV, iH)) }
+}
+// Numéros croissants, pas forcément consécutifs. On repère tous les « nn. » (sûrs) et, moins sûrs, « nn, », « nn.Texte »,
+// « nn Texte » sans point et les chiffres mal recopiés (« 1o » = 10, « 2l » = 21, « 2g » = 29) ; puis on garde la suite
+// croissante la plus « lourde » : un numéro moins sûr ne passe que s'il ne chasse aucun « nn. ».
+const OCR = { o: '0', O: '0', l: '1', I: '1', '|': '1', i: '1', g: '9', S: '5', B: '8', Z: '2' }
+const nettoie = t => t.replace(/\s*[—–-]\s*$/, '').trim()
+function numeros(s, rom) {
+  const C = [], re = rom ? /(^|[\s—–(-])([IVXl]{1,6})(\s*[.,](?=\s|$))/g : /(^|[\s—–(-])([0-9oOlIi|gSBZ]{1,3})(\s*\.(?=\s|[_«"“(…]|$)|\s*,(?=\s+\p{Lu})|\.(?=\p{Lu})|\s+(?=[\p{Lu}«"“_]))/gu; let m
+  while ((m = re.exec(s))) {
+    const x = m[2]
+    if (rom) { C.push({ n: romain(x.replace(/l/g, 'I')), p: /l/.test(x) ? 0.8 : 1, i: m.index + m[1].length, f: m.index + m[0].length }); continue } // « Il. » = II
+    if (!/^[0-9]/.test(x) && !/[0-9]$/.test(x)) { re.lastIndex = m.index + 1; continue }
+    const sur = /^\s*\.(\s|$)|^\s*\.[_«"“(…]/.test(m[3])
+    C.push({ n: +x.replace(/./g, ch => OCR[ch] || ch), p: (sur ? 1 : 0.4) * (/^[0-9]+$/.test(x) ? 1 : 0.8), i: m.index + m[1].length, f: m.index + m[0].length })
+    if (!sur) re.lastIndex = m.index + m[1].length + x.length
+  }
+  if (!C.length) return []
+  const sc = C.map(c => c.p), pr = C.map(() => -1)
+  for (let j = 0; j < C.length; j++) for (let i = 0; i < j; i++) {
+    if (!(C[i].n < C[j].n && C[i].n > 0 && C[i].f <= C[j].i)) continue
+    const v = sc[i] + C[j].p
+    if (v > sc[j] + 1e-9 || (Math.abs(v - sc[j]) < 1e-9 && pr[j] >= 0 && C[j].n - C[i].n < C[j].n - C[pr[j]].n)) { sc[j] = v; pr[j] = i }
+  }
+  let k = 0; for (let j = 1; j < C.length; j++) if (sc[j] > sc[k]) k = j
+  const ch = []; for (; k >= 0; k = pr[k]) ch.unshift(C[k])
+  return ch.map((c, x) => ({ n: c.n, t: nettoie(s.slice(c.f, x + 1 < ch.length ? ch[x + 1].i : undefined)) })).filter(x => x.n > 0 && x.t)
+}
+
+// ---------- Format « par ligne » : chaque numéro regroupe les définitions de sa ligne (ou colonne), de gauche à droite ----------
+const ROM = { I: 1, V: 5, X: 10, L: 50, C: 100 }
+export function romain(s) {
+  s = String(s).toUpperCase(); if (!/^[IVXLC]+$/.test(s)) return 0
+  let n = 0; for (let i = 0; i < s.length; i++) { const a = ROM[s[i]], b = ROM[s[i + 1]] || 0; n += a < b ? -a : a }
+  return n
+}
+export const versRomain = n => [[100, 'C'], [90, 'XC'], [50, 'L'], [40, 'XL'], [10, 'X'], [9, 'IX'], [5, 'V'], [4, 'IV'], [1, 'I']].reduce((s, [v, l]) => { while (n >= v) { s += l; n -= v } return s }, '')
+
+// Coupe le texte d'une ligne en définitions : après . ? ! … suivi d'une majuscule, d'un chiffre ou d'un guillemet.
+// On ne coupe pas après une initiale ou une abréviation (« M. Dupont », « J.-C. », « St. »).
+const ABREV = /(?:^|[\s(«"'’-])(?:\p{Lu}|M|MM|Mme|Mlle|Mgr|Dr|St|Ste|cf|etc|av|apr|env|ex)\.$/u
+export function decouper(t, attendu) {
+  const prudent = couper(t, true)
+  if (!attendu || prudent.length === attendu) return prudent
+  const tout = couper(t, false) // on coupe aussi après les abréviations si ça tombe juste
+  return tout.length === attendu ? tout : prudent
+}
+function couper(t, prudent) {
+  const out = []; let cur = '', i = 0, m
+  const re = /([.?!…]+)(\s+)(?=[\p{Lu}0-9«"(])/gu
+  while ((m = re.exec(t))) {
+    cur += t.slice(i, m.index + m[1].length); i = m.index + m[0].length
+    if (prudent && m[1] === '.' && ABREV.test(cur)) { cur += m[2]; continue }
+    out.push(cur.trim()); cur = ''
+  }
+  cur += t.slice(i); if (cur.trim()) out.push(cur.trim())
+  return out.filter(Boolean)
+}
+
+// Range { h:[{n,t}], v:[{n,t}] } où n = numéro de ligne (h) ou de colonne (v) et t = toutes ses définitions.
+// Renvoie { clues, n, perdues, ecarts: ['Ligne III : 4 définitions pour 3 mots', …] }
+export function rangerLignes(W, lu) {
+  const clues = {}, perdues = [], ecarts = []; let n = 0
+  for (const d of ['h', 'v']) for (const x of (lu && lu[d]) || []) {
+    const k = +x.n - 1, nom = d === 'h' ? 'ligne ' + versRomain(+x.n) : 'colonne ' + x.n
+    const mots = W[d].filter(w => (d === 'h' ? w.cells[0][0] : w.cells[0][1]) === k)
+    const defs = decouper(x.t || '', mots.length)
+    if (!mots.length) { perdues.push(nom); continue }
+    if (defs.length !== mots.length) ecarts.push(nom + ' : ' + defs.length + ' déf. pour ' + mots.length + ' mot' + (mots.length > 1 ? 's' : ''))
+    mots.forEach((w, i) => {
+      // trop de définitions : le reste va dans le dernier mot, pour ne rien perdre
+      const t = i === mots.length - 1 ? defs.slice(i).join(' ') : defs[i]
+      if (t) { clues[w.id] = t.slice(0, 300); n++ }
+    })
+  }
+  return { clues, n, perdues, ecarts }
+}
+

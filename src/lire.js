@@ -9,7 +9,34 @@ Réponds uniquement avec du JSON, sans aucun autre texte : {"h":[{"n":1,"t":"...
 - Ignore le titre, l'auteur, la grille et les solutions.
 - Si une seule direction est visible, laisse l'autre liste vide.`
 
+// L'IA ne fait que recopier le texte ; le découpage par numéro se fait dans le navigateur (decouperDefs de capture.js),
+// sans IA, toujours de la même façon.
+const CONSIGNE_TEXTE = `Tu recopies, mot pour mot, le texte des définitions d'une page de mots croisés français. Tu ne résous rien.
+- Recopie TOUT le texte, de « Horizontalement » jusqu'à la toute dernière définition de « Verticalement », sans rien sauter, résumer ni réordonner.
+- Garde chaque numéro suivi de son point (« 1. », « 9. », « 15. »…) exactement comme sur l'image, ainsi que la ponctuation et les majuscules.
+- Recolle les mots coupés en fin de ligne par un tiret (« Divi- seur » devient « Diviseur »).
+- N'écris rien d'autre : pas de titre, pas de commentaire, pas de mise en forme.`
+
 export async function lireDefs(env, image) {
+  let r
+  try {
+    r = await env.AI.run(MODELE, {
+      messages: [
+        { role: 'system', content: CONSIGNE_TEXTE },
+        { role: 'user', content: [{ type: 'text', text: 'Recopie le texte des définitions de cette page.' }, { type: 'image_url', image_url: { url: image } }] }
+      ],
+      max_tokens: 4000, temperature: 0
+    })
+  } catch (e) { throw new Error('la lecture a échoué (' + ((e && e.message) || e) + ')') }
+  const x = r && r.response
+  if (x && typeof x === 'object') return nettoyer(x)
+  const texte = String(x || '').replace(/^```[a-z]*\s*|```\s*$/g, '').trim()
+  if (!texte) throw new Error('rien lu sur la photo')
+  return { texte: texte.slice(0, 20000) }
+}
+
+// Secours : l'IA range elle-même les définitions en JSON
+export async function lireDefsJson(env, image) {
   let r
   try {
     r = await env.AI.run(MODELE, {
