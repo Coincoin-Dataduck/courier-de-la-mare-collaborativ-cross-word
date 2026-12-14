@@ -1,6 +1,6 @@
 // Le Courrier de la Mare — la salle de rédaction (admin)
 import { words, mirror } from './shared.js'
-import { chargerImage, versCanvas, pourEnvoi, lireGrille, ranger, caler, motsDe, planche, decouperDefs, rangerLignes, versRomain } from './capture.js?v=17'
+import { chargerImage, versCanvas, pourEnvoi, lireGrille, ranger, caler, motsDe, planche, decouperDefs, rangerLignes, versRomain } from './capture.js?v=18'
 
 const $ = id => document.getElementById(id)
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))
@@ -20,6 +20,9 @@ const ANNONCES = [
 let cur = null
 let R = 15, C = 15, B = ''
 let clues = {}
+// Définitions importées d'une capture, gardées par numéro : elles se rangent de nouveau à chaque changement
+// des cases noires (on peut importer les définitions avant de dessiner la grille). Une définition retouchée à la main reste où elle est.
+let attente = null, deAttente = new Set()
 let W = null, el = []
 let mode = 'noir', act = null, dirty = false
 // La solution : S = une lettre par case ('#' noire, ' ' vide), lettres = celles des joueurs, solCur = la case où l'on tape
@@ -103,6 +106,7 @@ async function ouvrir(id) {
   $('m-sol').classList.toggle('hide', !m)
   R = m ? m.rows : 15; C = m ? m.cols : 15; B = m ? m.blacks : '0'.repeat(R * C)
   clues = { ...((m && m.clues) || {}) }
+  attente = null; deAttente = new Set()
   $('ed-titre').textContent = m ? 'Grille n° ' + m.numero : 'Nouvelle grille'
   $('f-rows').value = R; $('f-cols').value = C
   $('f-source').value = m ? m.source : ''
@@ -153,7 +157,19 @@ function grille() {
   el = []; g.querySelectorAll('.c').forEach(e => { (el[+e.dataset.r] ||= [])[+e.dataset.c] = e })
   const nb = B.split('').filter(x => x === '1').length
   $('ed-compte').textContent = nb + ' cases noires · ' + (W.h.length + W.v.length) + ' mots'
+  const ra = rangerAttente()
+  if (ra && ra.perdues.length) $('ed-etat').textContent = ra.n + ' définitions importées en place, ' + ra.perdues.length + ' attendent leur mot (continue les cases noires).'
+  else if (ra) $('ed-etat').textContent = 'Toutes les définitions importées sont en place. N’oublie pas d’enregistrer.'
   defs()
+}
+function rangerAttente() {
+  if (!attente) return null
+  for (const id of deAttente) delete clues[id]
+  deAttente = new Set()
+  const r = attente.lig ? rangerLignes(W, attente.defs) : ranger(W, attente.defs)
+  let n = 0
+  for (const [id, t] of Object.entries(r.clues)) if (!clues[id]) { clues[id] = t; deAttente.add(id); n++ }
+  return { ...r, n }
 }
 function renum() {
   W = words(meta())
@@ -221,6 +237,7 @@ for (const d of ['h', 'v']) {
   box.addEventListener('input', e => {
     const i = e.target.closest('input'); if (!i) return
     const t = i.value.trim()
+    deAttente.delete(i.dataset.id)
     if (t) clues[i.dataset.id] = i.value; else delete clues[i.dataset.id]
     i.parentElement.classList.toggle('vide', !t); dirty = true; manque()
   })
@@ -466,10 +483,12 @@ function capMettre() {
   if (n) { R = lu.g.R; C = lu.g.C; B = lu.g.B; $('f-rows').value = R; $('f-cols').value = C; grille(); msg.push(lu.g.nb + ' cases noires placées') }
   if (d) {
     // Laclos : chaque numéro regroupe les définitions de sa ligne / colonne, rangées de gauche à droite et de haut en bas
-    const r = $('cap-lig') && $('cap-lig').checked ? rangerLignes(W, lu.defs) : ranger(W, lu.defs); clues = r.clues; defs()
+    attente = { defs: lu.defs, lig: !!($('cap-lig') && $('cap-lig').checked) }; clues = {}; deAttente = new Set()
+    const r = rangerAttente(); defs()
     msg.push(r.n + ' définition' + (r.n > 1 ? 's rangées' : ' rangée'))
     if (r.ecarts && r.ecarts.length) msg.push('à vérifier : ' + r.ecarts.slice(0, 4).join(' ; '))
-    if (r.perdues.length) msg.push(r.perdues.length + ' à vérifier, sans mot à ce numéro (' + r.perdues.slice(0, 6).join(', ') + (r.perdues.length > 6 ? '…' : '') + ')')
+    if (!B.includes('1')) msg.push('pas encore de cases noires : toutes les définitions sont gardées par numéro et se mettront à leur place quand tu dessineras la grille')
+    else if (r.perdues.length) msg.push(r.perdues.length + ' gardées en attente, sans mot à ce numéro pour l’instant (' + r.perdues.slice(0, 6).join(', ') + (r.perdues.length > 6 ? '…' : '') + ')')
   }
   dirty = true; setMode('def'); $('cap').classList.add('hide'); capReset()
   $('ed-etat').textContent = msg.join(' · ') + '. N’oublie pas d’enregistrer.'
